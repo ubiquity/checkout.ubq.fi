@@ -58,4 +58,20 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: bun run deploy
 
-      - run: bun run deploy:verify
+      - name: Verify production deployment
+        env:
+          NO_COLOR: "1"
+        run: |
+          log="$RUNNER_TEMP/deploy-verify.log"
+          # Public assets and JWKS can be cached for 300 seconds after a release.
+          for delay in 0 5 15 45 90 150; do
+            sleep "$delay"
+            if bun run deploy:verify > "$log" 2>&1; then
+              cat "$log"
+              exit 0
+            fi
+            grep -Fxq 'error: deployment_version_mismatch' "$log" || break
+            echo "Public Worker version mismatch after deployment."
+          done
+          cat "$log"
+          exit 1
