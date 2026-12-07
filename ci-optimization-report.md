@@ -5,7 +5,7 @@
 - [x] Read the repository guidance, CI documentation, workflows, and the scripts they invoke. Record the baseline and public timings.
 - [x] Add and validate change detection and PR/default-branch CI gating.
 - [x] Apply deployment filtering and evaluate dependency caching.
-- [ ] Complete workflow and command validation, then estimate savings and document owner actions.
+- [x] Complete workflow and command validation, then estimate savings and document owner actions.
 
 After a restart, read this checklist and `git log --oneline` before continuing.
 
@@ -34,6 +34,39 @@ The classifier passed local cases for a divergent PR base, Markdown with a newli
 
 ## Deployment and caching
 
-Automatic deployment ignores four known documentation files in `paths-ignore`: `README.md`, `DECISIONS.md`, `docs/bun-workers-migration-blueprint.md`, and this report. Keeping the list finite also constrains how much of GitHub's 300-file path-filter window ignored paths can occupy. Manual deployment from `development` still runs the existing job. Eligible deployments use the serial, non-cancelling group, a 30-minute timeout for external publishing and smoke requests, the frozen install, the complete offline gate, the packaging dry-run, the production deployment, and public smoke verification. The deploy checkout is shallow with credentials disabled.
+The automatic deployment filter lists `README.md`, `DECISIONS.md`, `docs/bun-workers-migration-blueprint.md`, and this report in `paths-ignore`. Keeping the list finite also constrains how much of GitHub's 300-file path-filter window ignored paths can occupy. Manual deployment from `development` still runs the existing job. Eligible deployments use the serial, non-cancelling group, a 30-minute timeout for external publishing and smoke requests, the frozen install, the complete offline gate, the packaging dry-run, the production deployment, and public smoke verification. The deploy checkout is shallow with credentials disabled.
 
 Setup Bun already caches the exact Bun executable. The existing Foundry cache also stays in place. A new dependency cache would restore a large package tree to save a median one-second frozen install. Locally a clean install took 0.75 seconds and produced a 281 MiB package cache, and an install with that cache already on disk took 0.12 seconds. Every job still installs from the lockfile and rebuilds and checks its outputs.
+
+## Example change sets
+
+| Changes                         | PR `changes`                 | PR `bun` | PR Foundry and Anvil steps | `deploy` on a `development` push with the same changes |
+| ------------------------------- | ---------------------------- | -------- | -------------------------- | ------------------------------------------------------ |
+| `README.md` only                | Classifies and runs Prettier | Skipped  | Skipped                    | No automatic run                                       |
+| `worker.ts` only                | Classifies                   | Runs     | Skipped                    | Runs                                                   |
+| `src/rpc.ts` only               | Classifies                   | Runs     | Run                        | Runs                                                   |
+| `.github/workflows/ci.yml` only | Classifies                   | Runs     | Run                        | Runs                                                   |
+
+For all four change sets, `bun` runs the entire check sequence, including Anvil, on a `development` or tag push. A manual deploy dispatch on `development` runs `deploy` for every example.
+
+## Validation
+
+| Command or case                                                                                                              | Result                                                                                                                                                                                  |
+| ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `actionlint -no-color -verbose` using official release 1.7.12                                                                | Exit 0, “Found 0 errors in 2 files”                                                                                                                                                     |
+| Bun 1.4.0 `Bun.YAML.parse` over `.github/workflows/*.{yml,yaml}`                                                             | Both workflows parsed with `on` and `jobs` present                                                                                                                                      |
+| Exact classifier shell from `ci.yml` in a temporary Git repository                                                           | All eight change-set fixtures and the missing-SHA case behaved as expected                                                                                                              |
+| `bun install --frozen-lockfile`, `bun run fmt`, and `bun run check`                                                          | Passed with Bun 1.4.0 and Node 24.20.0, including 76 offline tests and one real workerd test                                                                                            |
+| `bun run deploy:types` and `git diff --exit-code -- worker-configuration.d.ts`                                               | Passed, generated declarations matched                                                                                                                                                  |
+| `bun run deploy:dry-run`                                                                                                     | Passed, packaged the Worker and all three production assets                                                                                                                             |
+| `bun run test:anvil` with Foundry 1.10.1                                                                                     | Both live Base fork tests passed                                                                                                                                                        |
+| `bun --no-env-file test main_test.ts src/ --changed=668f13c` and the same option with `tests/worker_test.ts --timeout 60000` | The offline selector ran 33 tests across 7 files. The workerd selector ran zero tests despite changes in `main.ts` and `src/admin_auth.ts`, both dependencies of the production Worker. |
+
+Workflow execution on GitHub and production publication were outside this local validation. The packaging check used Wrangler's dry-run.
+
+## Estimated savings and owner actions
+
+- **Typical source PR update from a repository branch:** approximately **0.5 Linux runner minutes saved**. The two November updates each spent 38 seconds on a duplicate feature-branch job. The new classification job is estimated at seven seconds from historical job setup and checkout times, yielding about 31 seconds saved per update. Worker-only PRs save roughly another eight seconds of Foundry setup and Anvil execution.
+- **Docs-only PR update from a repository branch:** approximately **1.2 runner minutes saved**, based on about 84 seconds for the previous push and PR pair and an estimated 12 seconds for classification and Markdown formatting. Merging a change confined to the four deployment-exempt docs also saves about **0.6 minutes** on automatic deployment.
+- **Monthly:** approximately **1.0 runner minute saved** at the observed pace of two duplicated source PR updates in the 30 days ending December 7, 2026. The estimate counts those two updates only. These figures measure elapsed runner time. GitHub provides standard hosted runners free for public repositories. [Public Actions runs](https://api.github.com/repos/ubiquity/checkout.ubq.fi/actions/runs?per_page=30) · [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
+- **Owner actions:** none. The existing check names are `CI / bun` and `Workers Deploy / deploy`. The new `CI / changes` check needs no branch protection, settings, or secret updates.
