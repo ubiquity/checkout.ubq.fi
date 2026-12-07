@@ -4,7 +4,7 @@
 
 - [x] Read the repository guidance, CI documentation, workflows, and the scripts they invoke. Record the baseline and public timings.
 - [x] Add and validate change detection and PR/default-branch CI gating.
-- [ ] Apply deployment filtering and dependency caching where appropriate.
+- [x] Apply deployment filtering and evaluate dependency caching.
 - [ ] Complete workflow and command validation, then estimate savings and document owner actions.
 
 After a restart, read this checklist and `git log --oneline` before continuing.
@@ -31,3 +31,9 @@ Other paths trigger `bun`. PRs confined to `public/`, `tests/`, `worker.ts`, `wo
 Bun 1.4.0 has a Git-based `--changed` mode that selected 7 of 13 offline test files for the historical auth change. The import graph omits filesystem dependencies, such as the assets read by `fetchPublicAsset` and the Worker entry and harness built by `Bun.build`. CI keeps the full offline and workerd suites whenever `bun` runs.
 
 The classifier passed local cases for a divergent PR base, Markdown with a newline in its path, a public asset, the Worker entry, a shared module, a workflow file, the lockfile, unknown configuration under `docs/`, a rename from source into docs, and a missing comparison SHA.
+
+## Deployment and caching
+
+Automatic deployment ignores four known documentation files in `paths-ignore`: `README.md`, `DECISIONS.md`, `docs/bun-workers-migration-blueprint.md`, and this report. Keeping the list finite also constrains how much of GitHub's 300-file path-filter window ignored paths can occupy. Manual deployment from `development` still runs the existing job. Eligible deployments use the serial, non-cancelling group, a 30-minute timeout for external publishing and smoke requests, the frozen install, the complete offline gate, the packaging dry-run, the production deployment, and public smoke verification. The deploy checkout is shallow with credentials disabled.
+
+Setup Bun already caches the exact Bun executable. The existing Foundry cache also stays in place. A new dependency cache would restore a large package tree to save a median one-second frozen install. Locally a clean install took 0.75 seconds and produced a 281 MiB package cache, and an install with that cache already on disk took 0.12 seconds. Every job still installs from the lockfile and rebuilds and checks its outputs.
